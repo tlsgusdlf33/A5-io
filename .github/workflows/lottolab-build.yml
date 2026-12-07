@@ -55,6 +55,29 @@ jobs:
             --title "로또 앱 $VN" --notes "- LottoLab-$VN-code$VC-play.aab : Google Play Console 업로드용
           - LottoLab-$VN-code$VC.apk : 폰에 직접 설치·테스트
           - SHA256SUMS.txt : 파일 무결성 확인값"
+      # 구글 플레이 자동 업데이트: 서비스 계정 키(이 저장소 Secrets 의 PLAY_SA_JSON, 또는 비공개 A5 의 android/signing/play-sa.json)로
+      # 새 AAB 를 프로덕션에 바로 올린다. 키가 없으면 건너뜀. 키 내용은 기록에 찍지 않음.
+      - name: Find Play service account key
+        id: play
+        env:
+          SA: ${{ secrets.PLAY_SA_JSON }}
+        run: |
+          f="$RUNNER_TEMP/play-sa.json"
+          if [ -n "$SA" ]; then printf '%s' "$SA" > "$f"; elif [ -f src/android/signing/play-sa.json ]; then cp src/android/signing/play-sa.json "$f"; fi
+          if [ -s "$f" ]; then echo "file=$f" >> "$GITHUB_OUTPUT"; echo "플레이 키 있음: 자동 업로드"; else echo "::warning::플레이 키 없음: 자동 업로드 건너뜀"; fi
+      - name: Upload to Google Play (production)
+        if: steps.play.outputs.file != ''
+        uses: r0adkll/upload-google-play@v1.1.3
+        with:
+          serviceAccountJson: ${{ steps.play.outputs.file }}
+          packageName: com.tlsgusdlf33.lottolab
+          releaseFiles: out/LottoLab-${{ env.VN }}-code${{ env.VC }}-play.aab
+          track: production
+          status: completed
+          inAppUpdatePriority: 3
+      - name: Remove Play key file
+        if: always()
+        run: rm -f "$RUNNER_TEMP/play-sa.json"
       # 용량 관리: 이 앱의 예전 릴리스(v* 태그)만 지운다.
       - name: Delete older releases of this app
         env:
