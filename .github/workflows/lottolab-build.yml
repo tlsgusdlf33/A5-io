@@ -2,18 +2,60 @@
 # 필요한 Secret: A5_TOKEN (Fine-grained, A5 저장소만, Contents 읽기/쓰기)
 # 결과물(APK·AAB)은 비공개 저장소 A5 의 Releases 에만 올린다. 이 저장소에는 빌드 파일 하나만 둔다.
 name: 로또 번호 연구소 빌드 (비공개 저장소 코드 사용)
+# 매일 17:00 KST: 비공개 A5 의 android/queue/ 에서 오늘(또는 밀린) 아이디어 패치 1개를 적용·버전 올림 → 빌드 → Play 자동 업로드.
+# 주간 점검 날짜: 2026-12-07
 on:
+  schedule:
+    - cron: '0 8 * * *'
   workflow_dispatch:
+    inputs:
+      ref:
+        description: 빌드할 A5 브랜치 (점검용)
+        default: claude/korean-lottery-prediction-1qnjpk
+      upload:
+        description: 릴리스·Play 업로드 (false = 컴파일 점검만)
+        default: 'true'
 permissions:
   contents: read
 jobs:
-  build:
+  queue:
+    if: github.event_name == 'schedule'
     runs-on: ubuntu-latest
+    outputs:
+      apply: ${{ steps.q.outputs.apply }}
     steps:
       - uses: actions/checkout@v5
         with:
           repository: tlsgusdlf33/A5
           ref: claude/korean-lottery-prediction-1qnjpk
+          token: ${{ secrets.A5_TOKEN }}
+          path: src
+      - name: Apply today's idea patch
+        id: q
+        working-directory: src
+        run: |
+          today=$(TZ=Asia/Seoul date +%F)
+          p=$(ls android/queue/*.patch 2>/dev/null | sort | awk -v t="android/queue/$today.patch" '$0<=t' | head -1)
+          if [ -z "$p" ]; then echo "오늘 적용할 아이디어 없음"; exit 0; fi
+          git config user.name lottolab-bot; git config user.email lottolab-bot@users.noreply.github.com
+          git am --3way "$p" || { git am --abort; echo "::error::패치 적용 실패 $p"; exit 1; }
+          git rm -q "$p"
+          f=android/app/build.gradle.kts
+          vc=$(grep -m1 'versionCode = ' $f | sed 's/[^0-9]//g'); vn=$(grep -m1 'versionName = ' $f | sed 's/.*"\(.*\)".*/\1/')
+          nvn="${vn%.*}.$(( ${vn##*.} + 1 ))"
+          sed -i "s/versionCode = $vc/versionCode = $((vc+1))/; s/versionName = \"$vn\"/versionName = \"$nvn\"/" $f
+          git commit -qam "자동 배포 $today: $(basename $p) 적용, $nvn"
+          git push -q origin HEAD:claude/korean-lottery-prediction-1qnjpk
+          echo "apply=1" >> "$GITHUB_OUTPUT"
+  build:
+    needs: queue
+    if: always() && (github.event_name != 'schedule' || needs.queue.outputs.apply == '1')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          repository: tlsgusdlf33/A5
+          ref: ${{ inputs.ref || 'claude/korean-lottery-prediction-1qnjpk' }}
           token: ${{ secrets.A5_TOKEN }}
           path: src
           persist-credentials: false
@@ -47,6 +89,7 @@ jobs:
           ACTUAL=$(keytool -printcert -jarfile "../../out/LottoLab-$VN-code$VC-play.aab" | grep 'SHA256' | head -1 | sed 's/.*SHA256: //')
           test "$EXPECTED" = "$ACTUAL" && echo "업로드 키 서명 확인"
       - name: Publish as a release in A5 (private)
+        if: inputs.upload != 'false'
         env:
           GH_TOKEN: ${{ secrets.A5_TOKEN }}
         run: |
@@ -58,6 +101,7 @@ jobs:
       # 구글 플레이 자동 업데이트: 서비스 계정 키(이 저장소 Secrets 의 PLAY_SA_JSON, 또는 비공개 A5 의 android/signing/play-sa.json)로
       # 새 AAB 를 프로덕션에 바로 올린다. 키가 없으면 건너뜀. 키 내용은 기록에 찍지 않음.
       - name: Find Play service account key
+        if: inputs.upload != 'false'
         id: play
         env:
           SA: ${{ secrets.PLAY_SA_JSON }}
@@ -80,6 +124,7 @@ jobs:
         run: rm -f "$RUNNER_TEMP/play-sa.json"
       # 용량 관리: 이 앱의 예전 릴리스(v* 태그)만 지운다.
       - name: Delete older releases of this app
+        if: inputs.upload != 'false'
         env:
           GH_TOKEN: ${{ secrets.A5_TOKEN }}
         run: |
