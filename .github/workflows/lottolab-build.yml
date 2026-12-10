@@ -2,11 +2,11 @@
 # 필요한 Secret: A5_TOKEN (Fine-grained, A5 저장소만, Contents 읽기/쓰기)
 # 결과물(APK·AAB)은 비공개 저장소 A5 의 Releases 에만 올린다. 이 저장소에는 빌드 파일 하나만 둔다.
 name: 로또 번호 연구소 빌드 (비공개 저장소 코드 사용)
-# 매일 17:00 KST: 비공개 A5 의 android/queue/ 에서 오늘(또는 밀린) 아이디어 패치 1개를 적용·버전 올림 → 빌드 → Play 자동 업로드.
+# 매일 17:07 KST 부터 1시간마다(23:07 까지) 시도, 하루 첫 실행만 적용: 비공개 A5 의 android/queue/ 에서 오늘(또는 밀린) 아이디어 패치 1개를 적용·버전 올림 → 빌드 → Play 자동 업로드.
 # 주간 점검 날짜: 2026-12-10
 on:
   schedule:
-    - cron: '0 8 * * *'
+    - cron: '7 8-14 * * *'
   workflow_dispatch:
     inputs:
       ref:
